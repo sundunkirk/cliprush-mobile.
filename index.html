@@ -4,11 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#101014">
+  <meta name="description" content="CLIPRUSH — private, on-device vertical clip editor. Trim, caption and export 9:16 video entirely in your browser.">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="CLIPRUSH">
   <title>CLIPRUSH Mobile</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="icon" href="icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -20,27 +24,38 @@
 <main>
   <section class="panel">
     <h1>Create a clip</h1>
-    <p class="muted">Import a video you own or have permission to edit. Processing stays in this browser tab.</p>
-    <label class="filebtn">Choose video from iPhone
+    <p class="muted">Import a video you own or have permission to edit. Processing stays in this browser tab — nothing is uploaded.</p>
+    <label class="filebtn">Choose video from Files
       <input id="file" type="file" accept="video/*">
     </label>
-    <label class="field-label" for="url">Or direct video URL (must allow browser access)</label>
+    <label class="field-label" for="url">Or direct video URL (server must allow browser access / CORS)</label>
     <div class="urlrow">
-      <input id="url" type="url" placeholder="https://example.com/video.mp4" autocomplete="url">
-      <button id="loadUrl" class="secondary">Load</button>
+      <input id="url" type="url" placeholder="https://example.com/video.mp4" autocomplete="url" enterkeyhint="go">
+      <button id="loadUrl" class="secondary" type="button">Load</button>
     </div>
-    <p id="status" class="status" role="status">No video loaded.</p>
+    <p id="status" class="status" data-kind="info" role="status">No video loaded.</p>
   </section>
 
   <section class="panel">
-    <h2>Preview</h2>
+    <h2>Preview &amp; trim</h2>
     <div class="preview">
-      <video id="source" playsinline controls></video>
-      <div class="preview-watermark">CLIPRUSH</div>
+      <video id="source" playsinline preload="metadata" controls></video>
+      <div id="previewWatermark" class="preview-watermark">CLIPRUSH</div>
+      <div id="previewCaption" class="preview-caption hidden"></div>
     </div>
+
     <div class="timegrid">
-      <label>Start (seconds)<input id="start" type="number" min="0" step="1" value="0"></label>
-      <label>Duration
+      <div class="field">
+        <label class="field-label" for="start">Start time (seconds)</label>
+        <div class="nudge-row">
+          <input id="start" type="number" min="0" step="1" value="0" inputmode="numeric">
+          <button type="button" class="nudge" data-nudge="-5" aria-label="Move start 5 seconds earlier">−5s</button>
+          <button type="button" class="nudge" data-nudge="1" aria-label="Move start 1 second later">+1s</button>
+          <button type="button" class="nudge" data-nudge="5" aria-label="Move start 5 seconds later">+5s</button>
+        </div>
+      </div>
+      <div class="field">
+        <label class="field-label" for="duration">Clip length</label>
         <select id="duration">
           <option value="120">120 seconds</option>
           <option value="135">135 seconds</option>
@@ -48,45 +63,65 @@
           <option value="165">165 seconds</option>
           <option value="180">180 seconds</option>
         </select>
-      </label>
+      </div>
     </div>
-    <p class="hint">Move the video playhead to a good moment, then use “Use current time” to set the start.</p>
-    <button id="useTime" class="secondary full">Use current playhead as start</button>
+
+    <p id="videoMeta" class="meta"></p>
+    <div class="btn-row">
+      <button id="useTime" class="secondary" type="button">Use playhead as start</button>
+      <button id="previewRange" class="secondary" type="button">Preview selected range</button>
+    </div>
+    <p class="hint">Scrub the preview to a good moment, tap “Use playhead as start”, then preview the selected range before rendering.</p>
   </section>
 
   <section class="panel">
     <h2>Subtitles</h2>
     <label class="field-label" for="caption">Subtitle text</label>
     <textarea id="caption" rows="3" maxlength="180" placeholder="THAT WAS INSANE!&#10;WAIT FOR IT..."></textarea>
-    <p class="hint">This starter version overlays your text throughout the exported clip. Timed word-by-word AI subtitles require an on-device speech model, which is not included in this first build.</p>
+    <p class="hint">Up to three lines, overlaid for the whole clip. Live in the preview above. Timed word-by-word AI subtitles need an on-device speech model, which this build does not include.</p>
   </section>
 
   <section class="panel">
     <h2>CLIPRUSH branding</h2>
     <div class="brand-preview"><strong>CLIPRUSH</strong><small>Transparent centre watermark · white with red accent</small></div>
-    <label class="range-label">Watermark opacity <output id="opacityOut">35%</output></label>
+    <label class="range-label" for="opacity">Watermark opacity <output id="opacityOut" for="opacity">35%</output></label>
     <input id="opacity" type="range" min="10" max="80" value="35">
   </section>
 
   <section class="panel">
     <h2>Export</h2>
     <div class="specs"><span>Vertical 9:16</span><span>720 × 1280</span><span>MP4/WebM if supported</span></div>
-    <button id="export" class="primary full" disabled>Render my clip</button>
-    <p id="exportStatus" class="status" aria-live="polite">Load a video to begin.</p>
-    <a id="download" class="download hidden" download="CLIPRUSH-clip">Save finished clip</a>
-    <p class="hint">Keep this page open and your iPhone awake during rendering. Long exports can be interrupted by iOS memory or battery management.</p>
+    <p id="estimate" class="meta"></p>
+
+    <label class="check"><input type="checkbox" id="muteRender"> Mute playback while rendering (file still keeps audio)</label>
+    <label class="check"><input type="checkbox" id="noAudio"> Export without audio</label>
+
+    <button id="export" class="primary full" type="button" disabled>Render my clip</button>
+    <div id="progress" class="progress hidden" role="progressbar" aria-label="Render progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div id="progressBar" class="bar"></div>
+    </div>
+    <button id="cancel" class="secondary full hidden" type="button">Cancel render</button>
+    <p id="exportStatus" class="status" data-kind="info" aria-live="polite">Load a video to begin.</p>
+    <div id="resultRow" class="btn-row hidden">
+      <button id="share" class="sharebtn" type="button">Share / Save to Files</button>
+      <a id="download" class="download" download="CLIPRUSH-clip">Download file</a>
+    </div>
+    <p class="hint">Rendering happens in real time: a 150-second clip takes about 150 seconds. Keep this tab open — the screen stays awake automatically while rendering when your browser supports it.</p>
   </section>
+
   <section class="notice">
     <strong>Current build limitations</strong>
     <ul>
-      <li>Video files and direct CORS-enabled video URLs are supported; social-platform watch links are not downloader links.</li>
+      <li>Local video files and direct CORS-enabled video URLs are supported; social-platform watch links are not downloader links.</li>
       <li>Live-stream capture and automatic AI highlight selection are not implemented.</li>
-      <li>Export support depends on the iOS Safari version. The app checks the available recording format before rendering.</li>
+      <li>Export support depends on the browser. The app checks MediaRecorder formats before rendering and falls back to MP4 or WebM.</li>
+      <li>iOS can suspend background tabs — keep CLIPRUSH in the foreground while rendering.</li>
       <li>Use only footage you are authorised to download, edit and republish.</li>
     </ul>
   </section>
 </main>
 <footer>CLIPRUSH · Private browser-based prototype</footer>
+<noscript><div class="notice">CLIPRUSH needs JavaScript to render clips in your browser.</div></noscript>
 <script src="app.js"></script>
 </body>
 </html>
